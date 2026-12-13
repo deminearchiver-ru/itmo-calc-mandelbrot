@@ -1,5 +1,8 @@
 from pathlib import Path
+import sys
+import time
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 WIDTH, HEIGHT, MAX_ITER = 600, 480, 100
@@ -94,3 +97,60 @@ def fmt_c(z: complex) -> str:
     sign = "+" if im >= 0 else "-"
     im_s = "" if abs(abs(im) - 1) < 1e-12 else f"{abs(im):.6g}"
     return f"{re:.6g}{sign}{im_s}i"
+
+
+# --- Расчёты и эксперименты ---
+
+
+def run_calculations() -> tuple[np.ndarray, dict[str, list[complex]]]:
+    print("=== 1. Первые члены последовательности (z_0 .. z_5) ===")
+    for label, c in [("0", 0j), ("-1", -1 + 0j), ("i", 1j), ("1", 1 + 0j)]:
+        pts, esc = compute_orbit(c, 5), find_escape_step(c)
+        st = "принадлежит M" if esc == 0 else f"не принадлежит M (выход на n={esc})"
+        print(f"c = {label:>2}: [{', '.join(fmt_c(z) for z in pts)}] -> {st}")
+
+    print("\n=== 2. Поиск шага выхода для c = 0.5 ===")
+    for n, z in enumerate(compute_orbit(0.5 + 0j, 5)):
+        mark = "  <-- |z_n| > 2" if abs(z) > 2.0 else ""
+        print(f"n = {n}: z_{n} = {z.real:.8f}, |z_{n}| = {abs(z):.8f}{mark}")
+    print(f"Первый шаг с |z_n| > 2: n = {find_escape_step(0.5 + 0j)}")
+
+    print("\n=== 3. Траектории z_0 .. z_10 для визуализации ===")
+    cases = [("-1", -1 + 0j), ("i", 1j), ("0.3", 0.3 + 0j)]
+    trajs = {lbl: compute_orbit(c, 10) for lbl, c in cases}
+    for lbl, c in cases:
+        esc, z10 = find_escape_step(c), trajs[lbl][-1]
+        info = "ограничена (в M)" if esc == 0 else f"выходит на шаге n = {esc}"
+        print(f"c = {lbl:>3}: z_10 = {fmt_c(z10)}, |z_10| = {abs(z10):.6f} ({info})")
+
+    print(f"\n=== 4. Бенчмарк Python vs NumPy ({WIDTH}x{HEIGHT}, {MAX_ITER} ит.) ===")
+    mandelbrot_numpy()  # прогрев перед замерами
+    t_py_runs, t_np_runs = [], []
+    grid_py = grid_np = np.empty((0, 0), dtype=np.int32)
+    for _ in range(BENCH_RUNS):
+        t0 = time.perf_counter()
+        grid_py = mandelbrot_python()
+        t_py_runs.append(time.perf_counter() - t0)
+        t0 = time.perf_counter()
+        grid_np = mandelbrot_numpy()
+        t_np_runs.append(time.perf_counter() - t0)
+
+    t_py, t_np = float(np.mean(t_py_runs)), float(np.mean(t_np_runs))
+    diff = int(np.count_nonzero(grid_py != grid_np))
+    inside, total = int(np.count_nonzero(grid_np == 0)), WIDTH * HEIGHT
+    print(f"Чистые циклы Python: {t_py:.4f} с (мин. {min(t_py_runs):.4f} с)")
+    print(f"Векторизация NumPy:  {t_np:.4f} с (мин. {min(t_np_runs):.4f} с)")
+    print(f"Ускорение NumPy:     {t_py / t_np:.1f}x")
+    print(f"Совпадение матриц:   расхождений {diff} из {total}")
+    print(f"Точек в M (чёрных):  {inside} из {total} ({100.0 * inside / total:.2f}%)")
+    return grid_np, trajs
+
+
+def main() -> None:
+    FIG_DIR.mkdir(exist_ok=True)
+    grid, trajs = run_calculations()
+    plt.show() if "--show" in sys.argv else plt.close("all")
+
+
+if __name__ == "__main__":
+    main()
